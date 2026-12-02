@@ -104,7 +104,7 @@ class OisClient {
     apiKey: string,
     x: number,
     y: number,
-    radiusMeter: number = 300
+    radiusMeter: number = 1000
   ): Promise<string[]> {
     try {
       // Byg buffer-polygon omkring punktet (kvadrat for simpelhed)
@@ -124,7 +124,7 @@ class OisClient {
               DAR_Adressepunkt(
                 where: { position: { within: { crs: 25832, wkt: $wkt } } }
                 virkningstid: "2026-01-01T00:00:00Z"
-                first: 50
+                first: 100
               ) {
                 nodes { id_lokalId }
               }
@@ -135,9 +135,11 @@ class OisClient {
         { headers: { 'Content-Type': 'application/json' } }
       );
 
-      const punktIds: string[] = (punkterResponse?.data?.data?.DAR_Adressepunkt?.nodes ?? [])
-        .map((n: any) => n.id_lokalId)
-        .filter(Boolean);
+      const punktIds: string[] = [...new Set<string>(
+        (punkterResponse?.data?.data?.DAR_Adressepunkt?.nodes ?? [])
+          .map((n: any) => n.id_lokalId)
+          .filter(Boolean)
+      )];
 
       if (punktIds.length === 0) return [];
 
@@ -150,7 +152,7 @@ class OisClient {
               DAR_Husnummer(
                 where: { adgangspunkt: { in: $ids } }
                 virkningstid: "2026-01-01T00:00:00Z"
-                first: 50
+                first: 100
               ) {
                 nodes { id_lokalId adgangsadressebetegnelse }
               }
@@ -162,12 +164,19 @@ class OisClient {
       );
 
       const husnumre = husnummerResponse?.data?.data?.DAR_Husnummer?.nodes ?? [];
+      const unikkeHusnumre = [...new Map<string, (typeof husnumre)[number]>(
+        husnumre.map((hus: any) => [hus.id_lokalId, hus])
+      ).values()];
 
-      // 3. Hent BFE for hvert husnummer via OIS
+      // 3. Hent BFE for husnumre via OIS i små batches for at begrænse svartiden.
       const bfeListe: string[] = [];
-      for (const hus of husnumre.slice(0, 30)) {
-        const bfe = await this.hentBfeFraAdresseId(hus.id_lokalId);
-        if (bfe) bfeListe.push(bfe);
+      const batchStoerrelse = 8;
+      for (let i = 0; i < unikkeHusnumre.length && i < 80; i += batchStoerrelse) {
+        const batch = unikkeHusnumre.slice(i, i + batchStoerrelse);
+        const bfeResultater = await Promise.all(
+          batch.map((hus: any) => this.hentBfeFraAdresseId(hus.id_lokalId))
+        );
+        bfeListe.push(...bfeResultater.filter((bfe): bfe is string => Boolean(bfe)));
       }
 
       return [...new Set(bfeListe)];

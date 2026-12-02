@@ -188,33 +188,20 @@ async function hentEjendomFraBfeMedBasis(bfeNummer: string, basis: { adresseId: 
 
     const apiKey = process.env.DATAFORDELER_API_KEY ?? '';
 
-    // Forsøg geografisk søgning først (find naboer inden for 300m)
+    // Forsøg geografisk søgning først (find naboer inden for 1 km)
     if (apiKey) {
       const koordinater = await oisClient.hentKoordinaterFraAdresseId(apiKey, basis.adresseId);
       if (koordinater) {
-        console.log(`Geografisk søgning omkring ${koordinater.x}, ${koordinater.y}`);
-        bfeListe = await oisClient.hentBfeListeFraGeografi(apiKey, koordinater.x, koordinater.y, 300);
-        console.log(`Geografisk søgning fandt ${bfeListe.length} BFE'er`);
-      } else {
-        console.log('Kunne ikke hente koordinater for adresse');
+        bfeListe = await oisClient.hentBfeListeFraGeografi(apiKey, koordinater.x, koordinater.y, 1000);
       }
     }
 
     // Fallback til BFE-sekvens hvis geografisk søgning ikke fandt naboer
     if (bfeListe.length === 0) {
       bfeListe = oisClient.genererBfeListe(aktivBfe, 40);
-      console.log(`Fallback til BFE-sekvens omkring ${aktivBfe}`);
     }
 
     const oisDataListe = await oisClient.hentSalgsdataForBfeListe(bfeListe);
-    console.log(`Nabotjek: ${bfeListe.length} BFE'er fundet, ${oisDataListe.filter(d => d.senesteSalgKoebesum).length} med salgsdata`);
-
-    // Debug: log salgsdatoer
-    oisDataListe.forEach((d) => {
-      if (d.senesteSalgKoebesum) {
-        console.log(`  BFE ${d.bfeNummer}: ${d.senesteSalgKoebesum} kr, dato: ${d.senesteSalgDato}`);
-      }
-    });
 
     const toAarSiden = new Date();
     toAarSiden.setFullYear(toAarSiden.getFullYear() - 2);
